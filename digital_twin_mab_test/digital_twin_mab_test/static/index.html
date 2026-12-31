@@ -1,0 +1,730 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Main Air Blower Twin</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap">
+<style>
+/* Layout: control-room view. 3D machine on the left stays in sight; on the right, failure chains (cause to trip) and the instrument list. */
+:root{
+  --bg:#eceff3; --panel:#ffffff; --ink:#17212b; --muted:#5a6a79; --line:#d3dae2;
+  --accent:#23629f; --accent-soft:#dde9f5; --steel:#9ba8b5; --steel-dark:#6c7986; --stage:#dfe5eb;
+  --ok:#2c9a68; --warn:#d4930f; --crit:#d3423a;
+  --ok-soft:#dff3ea; --warn-soft:#fbefd2; --crit-soft:#fbe0de;
+  --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --cond:"IBM Plex Sans Condensed","IBM Plex Sans",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#0e141a; --panel:#172029; --ink:#e5ecf2; --muted:#90a1b1; --line:#2a3641;
+  --accent:#6aa9e6; --accent-soft:#17304a; --steel:#66747f; --steel-dark:#3d4852; --stage:#121a22;
+  --ok:#3dbb82; --warn:#e6a92b; --crit:#ef5b52;
+  --ok-soft:#143326; --warn-soft:#3a2d0e; --crit-soft:#40191a;
+  color-scheme:dark } }
+:root[data-theme="dark"]{
+  --bg:#0e141a; --panel:#172029; --ink:#e5ecf2; --muted:#90a1b1; --line:#2a3641;
+  --accent:#6aa9e6; --accent-soft:#17304a; --steel:#66747f; --steel-dark:#3d4852; --stage:#121a22;
+  --ok:#3dbb82; --warn:#e6a92b; --crit:#ef5b52;
+  --ok-soft:#143326; --warn-soft:#3a2d0e; --crit-soft:#40191a;
+  color-scheme:dark }
+
+*{box-sizing:border-box}
+html,body{margin:0}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.45}
+.wrap{max-width:1320px;margin:0 auto;padding-block:20px 40px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+  display:flex;flex-direction:column;gap:16px}
+header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}
+h1{font-family:var(--cond);font-weight:600;font-size:30px;line-height:1.1;margin:0;text-wrap:balance}
+.sub{color:var(--muted);font-size:13px;margin-top:4px}
+.sub code,.tag{font-family:var(--mono);font-size:12px}
+.hstat{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pill{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:600;
+  letter-spacing:.02em;white-space:nowrap;background:var(--ok-soft);color:var(--ok)}
+.pill::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.pill[data-s="d"]{background:var(--accent-soft);color:var(--accent)}
+.pill[data-s="1"]{background:var(--warn-soft);color:var(--warn)}
+.pill[data-s="2"]{background:var(--crit-soft);color:var(--crit)}
+.pill[data-s="-1"]{background:var(--bg);color:var(--muted)}
+.sim[data-s="live"]{border-style:solid;color:var(--ok)}
+.sim[data-s="warn"]{border-style:solid;color:var(--warn)}
+.ctl input:disabled{opacity:.55}
+.sim{font-size:12px;color:var(--muted);border:1px dashed var(--line);border-radius:999px;padding:3px 10px}
+
+.grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(320px,1fr);gap:16px;align-items:start}
+.stagecol{position:sticky;top:calc(env(safe-area-inset-top,0px) + 12px);display:flex;flex-direction:column;gap:12px;min-width:0}
+.stage{position:relative;background:var(--stage);border:1px solid var(--line);border-radius:10px;overflow:hidden;
+  aspect-ratio:4/3;max-height:640px;max-width:100%;width:100%}
+.stage canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.stage canvas:active{cursor:grabbing}
+.hint{position:absolute;left:12px;bottom:10px;font-size:12px;color:var(--muted);pointer-events:none}
+.legend{position:absolute;right:10px;bottom:8px;display:flex;gap:10px;font-size:12px;color:var(--muted);pointer-events:none;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:3px 8px}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px}
+.lbl{position:absolute;left:0;top:0;transform:translate(-50%,-100%);font:500 12px var(--sans);color:var(--ink);
+  background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:2px 8px 2px 6px;cursor:pointer;
+  display:flex;align-items:center;gap:6px;white-space:nowrap;will-change:transform}
+.lbl::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ok)}
+.lbl[data-s="1"]::before{background:var(--warn)}
+.lbl[data-s="2"]::before{background:var(--crit)}
+.lbl[data-s="-1"]::before{background:var(--steel)}
+.lbl.sel{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.lbl.dim{opacity:.3}
+.lbl[data-step]{border-color:var(--accent);z-index:2}
+.lbl[data-step]::after{content:attr(data-step);font:600 11px var(--mono);color:var(--panel);background:var(--accent);border-radius:999px;min-width:17px;height:17px;display:grid;place-items:center;padding:0 4px;margin-left:2px}
+.lbl:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.nogl{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;color:var(--muted)}
+
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.bar .cap{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin-right:4px}
+button.sc{font:500 13px var(--sans);color:var(--ink);background:var(--panel);border:1px solid var(--line);
+  border-radius:7px;padding:7px 12px;cursor:pointer}
+button.sc:hover{border-color:var(--accent)}
+button.sc[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--panel)}
+.note{font-size:13px;color:var(--muted);max-width:68ch;margin:0}
+.note b{color:var(--ink);font-weight:600}
+
+.side{display:flex;flex-direction:column;gap:10px;min-width:0}
+.tabs{display:flex;gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:4px}
+.tabs button{flex:1;font:600 13px var(--sans);color:var(--muted);background:none;border:0;border-radius:6px;padding:7px 10px;cursor:pointer}
+.tabs button[aria-selected="true"]{background:var(--accent-soft);color:var(--accent)}
+.panel{display:flex;flex-direction:column;gap:10px;min-width:0}
+
+/* failure cards */
+.fc{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.fc.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.fh{width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;text-align:left;
+  font:inherit;color:inherit;background:none;border:0;padding:12px 14px;cursor:pointer}
+.fh .ft{font-weight:600;font-size:15px;min-width:0}
+.fh .fm{grid-column:1/-1;font-size:13px;color:var(--muted)}
+.fb{padding:0 14px 14px;display:flex;flex-direction:column;gap:12px}
+.fn{margin:0;font-size:13px;color:var(--muted)}
+.fn b{color:var(--ink);font-weight:600}
+.chain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.chain li{display:grid;grid-template-columns:26px minmax(0,1fr);gap:0 10px;position:relative;padding-bottom:12px}
+.chain li:last-child{padding-bottom:0}
+.chain li:not(:last-child)::before{content:"";position:absolute;left:12px;top:24px;bottom:0;width:2px;background:var(--line)}
+.chain .n{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font:600 12px var(--mono);
+  background:var(--bg);color:var(--muted);border:1px solid var(--line)}
+.chain li[data-k="d"] .n{background:var(--accent);border-color:var(--accent);color:var(--panel)}
+.chain li[data-k="1"] .n{background:var(--warn);border-color:var(--warn);color:var(--panel)}
+.chain li[data-k="2"] .n{background:var(--crit);border-color:var(--crit);color:var(--panel)}
+.chain .st{min-width:0;display:flex;flex-direction:column;gap:1px}
+.chain .pt{font:600 13px var(--sans);color:var(--accent);background:none;border:0;padding:0;cursor:pointer;text-align:left;align-self:flex-start}
+.chain .tx{font-size:13px}
+.chain .tv{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.chain .tv .v{font-family:var(--mono);color:var(--ink)}
+.chain li.trip .pt{color:var(--ink);cursor:default}
+.chain .kw{font:600 11px var(--sans);text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+.chain li.trip[data-k="2"] .kw{color:var(--crit)}
+
+/* sensor groups */
+.grp{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.grp.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.grp h2{font:600 15px var(--sans);margin:0;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.grp h2 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:baseline}
+.row .nm{min-width:0;font-size:13px;color:var(--muted)}
+.row .tag{color:var(--ink);margin-right:6px}
+.row .val{font:500 15px var(--mono);font-variant-numeric:tabular-nums;text-align:right}
+.row .val small{font-size:11px;color:var(--muted);margin-left:3px}
+.row .val[data-s="1"]{color:var(--warn)} .row .val[data-s="2"]{color:var(--crit)}
+.ctl{grid-column:1/-1;display:flex;flex-direction:column;gap:2px}
+.zone{height:4px;border-radius:2px}
+.ctl input{width:100%;margin:0;accent-color:var(--accent)}
+.held{font-size:11px;color:var(--accent);margin-left:6px}
+
+@media (max-width:860px){
+  .grid{grid-template-columns:minmax(0,1fr)}
+  .stagecol{position:static}
+  .stage{aspect-ratio:1/1}
+  h1{font-size:25px}
+  .hint{display:none}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Main Air Blower</h1>
+      <div class="sub">Unit <code>K-2101</code> · steam-turbine-driven centrifugal blower · symptoms traced from cause to trip</div>
+    </div>
+    <div class="hstat">
+      <span class="sim" id="src" data-s="demo">Connecting to Databricks…</span>
+      <span class="pill" id="overall" data-s="0">All normal</span>
+    </div>
+  </header>
+
+  <div class="grid">
+    <div class="stagecol">
+      <div class="stage" id="stage">
+        <canvas id="cv" aria-label="3D model of the main air blower"></canvas>
+        <div class="hint">Drag to rotate · scroll to zoom · click a part</div>
+        <div class="legend"><span><i style="background:var(--ok)"></i>Normal</span><span><i style="background:var(--warn)"></i>Warning</span><span><i style="background:var(--crit)"></i>Critical</span></div>
+      </div>
+      <div class="bar" id="scenarios" hidden>
+        <span class="cap">Simulate</span>
+        <button class="sc" data-sc="" aria-pressed="true">Normal running</button>
+      </div>
+      <p class="note" id="note-live" hidden>Live readings from the <code>tag_readings</code> table, checked every 5 seconds. Parts with no readings stay grey. Alarm limits, failure modes and trip settings are still <b>examples</b> set in this page; replace them with the real safeguarding documents.</p>
+      <p class="note" id="note-demo" hidden><b>Demo mode.</b> Pick a failure to watch its symptoms appear in order, a few seconds apart, and follow the chain on the model from the cause to the trip it ends in. The failure modes, tags, limits and trip settings are <b>examples</b> written in the style of a cause and effect matrix; replace them with the real safeguarding documents.</p>
+    </div>
+
+    <div class="side">
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tab-f" aria-selected="true" aria-controls="fails">Failure chains</button>
+        <button role="tab" id="tab-s" aria-selected="false" aria-controls="panel">Sensors</button>
+      </div>
+      <div class="panel" id="fails" role="tabpanel" aria-labelledby="tab-f"></div>
+      <div class="panel" id="panel" role="tabpanel" aria-labelledby="tab-s" hidden></div>
+    </div>
+  </div>
+</div>
+
+<!-- three.js is loaded from the app's own static/vendor folder; if those files are missing, it falls back to the public CDN. -->
+<script src="static/vendor/three.min.js"></script>
+<script>window.THREE||document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"><\/script>')</script>
+<script src="static/vendor/OrbitControls.js"></script>
+<script>(window.THREE&&THREE.OrbitControls)||document.write('<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"><\/script>')</script>
+<script>
+(function(){
+"use strict";
+/* ---------- data model ---------- */
+var PARTS = [
+  {key:"turbine",   name:"Steam turbine"},
+  {key:"condenser", name:"Condenser"},
+  {key:"hotwell",   name:"Hotwell"},
+  {key:"bearingDE", name:"DE bearing"},
+  {key:"bearingNDE",name:"NDE bearing"},
+  {key:"impeller",  name:"Impeller"},
+  {key:"casing",    name:"Casing"},
+  {key:"discharge", name:"Discharge"},
+  {key:"antisurge", name:"Anti-surge valve"},
+  {key:"inlet",     name:"Inlet filter"},
+  {key:"oilTank",   name:"Oil reservoir"},
+  {key:"oilPumps",  name:"Oil pumps and header"},
+  {key:"oilCooler", name:"Oil cooler"},
+  {key:"oilFilter", name:"Oil filter"}
+];
+var SENSORS = [
+  {tag:"TI-2101", part:"turbine",   name:"Inlet steam temperature", unit:"°C", min:250, max:450, warn:410, crit:425, nom:385, dp:1},
+  {tag:"ZI-2102", part:"turbine",   name:"Governor valve position", unit:"%",  min:0,  max:100, warn:90,  crit:97,  nom:62,   dp:1},
+  {tag:"VI-2103", part:"turbine",   name:"Bearing vibration, RMS",  unit:"mm/s",min:0, max:12,  warn:4.5, crit:7.1, nom:1.6,  dp:2},
+  {tag:"PI-2171", part:"condenser", name:"Condenser pressure (vacuum)", unit:"kPa abs", min:0, max:40, warn:18, crit:25, nom:10, dp:1},
+  {tag:"LI-2172", part:"hotwell",   name:"Hotwell level",       unit:"%",    min:0,  max:100, warn:75,  crit:88,  nom:50,   dp:1},
+  {tag:"TI-2111", part:"bearingDE", name:"Bearing temperature", unit:"°C",   min:30, max:130, warn:90,  crit:105, nom:68,   dp:1},
+  {tag:"VI-2112", part:"bearingDE", name:"Vibration, RMS",      unit:"mm/s", min:0,  max:12,  warn:4.5, crit:7.1, nom:1.8,  dp:2},
+  {tag:"TI-2121", part:"bearingNDE",name:"Bearing temperature", unit:"°C",   min:30, max:130, warn:90,  crit:105, nom:64,   dp:1},
+  {tag:"VI-2122", part:"bearingNDE",name:"Vibration, RMS",      unit:"mm/s", min:0,  max:12,  warn:4.5, crit:7.1, nom:1.5,  dp:2},
+  {tag:"SI-2151", part:"impeller",  name:"Shaft speed",         unit:"rpm",  min:0,  max:6500,warn:5460,crit:5720,nom:5200, dp:0},
+  {tag:"TI-2132", part:"casing",    name:"Discharge temperature",unit:"°C",  min:60, max:260, warn:200, crit:220, nom:166,  dp:1},
+  {tag:"PI-2131", part:"discharge", name:"Discharge pressure",  unit:"kPa",  min:0,  max:300, warn:240, crit:265, nom:206,  dp:0},
+  {tag:"UI-2181", part:"antisurge", name:"Surge margin",        unit:"%",    min:0,  max:40,  warn:10,  crit:3,   nom:22,   dp:1, low:true},
+  {tag:"ZI-2182", part:"antisurge", name:"Blow-off valve position", unit:"%",min:0,  max:100, warn:40,  crit:85,  nom:0,    dp:0},
+  {tag:"PDI-2141",part:"inlet",     name:"Filter differential pressure",unit:"kPa",min:0,max:3,warn:1.5,crit:2.0,nom:0.6,dp:2},
+  {tag:"LI-2161", part:"oilTank",   name:"Reservoir level",     unit:"%",    min:0,  max:100, warn:40,  crit:25,  nom:72,   dp:1, low:true},
+  {tag:"PI-2163", part:"oilPumps",  name:"Header pressure",     unit:"bar",  min:0,  max:4,   warn:1.2, crit:0.8, nom:1.8,  dp:2, low:true},
+  {tag:"TI-2164", part:"oilCooler", name:"Oil supply temperature",unit:"°C", min:20, max:80,  warn:55,  crit:60,  nom:46,   dp:1},
+  {tag:"PDI-2165",part:"oilFilter", name:"Filter differential pressure",unit:"bar",min:0,max:2.5,warn:1.0,crit:1.5,nom:0.4,dp:2}
+];
+/* Functional failures: function -> failure mode -> symptoms in the order they appear -> the trip they end in.
+   sim rows are [tag, value the tag drifts to, seconds after the failure starts]. */
+var FAILURES = [
+  {id:"lof", short:"Oil filter blocking", title:"Loss of lube oil supply pressure",
+   fn:"Supply filtered oil to all four bearings above 1.2 bar.", mode:"Duplex filter element blocked",
+   steps:[{part:"oilFilter",tag:"PDI-2165",text:"Filter differential pressure rises"},
+          {part:"oilPumps",tag:"PI-2163",text:"Header pressure falls"},
+          {part:"bearingDE",tag:"TI-2111",text:"Bearing temperature rises as oil flow drops"}],
+   trip:{part:"turbine",cause:"PSLL-2163",set:"0.8 bar",tag:"PI-2163",effect:"Turbine trip valve closes. Standby oil pump auto-starts earlier, at 1.2 bar."},
+   sim:[["PDI-2165",1.65,0],["PI-2163",0.72,7],["TI-2111",97,14],["TI-2121",93,14]]},
+  {id:"brg", short:"DE bearing wear", title:"Loss of rotor support at the DE bearing",
+   fn:"Carry the rotor with housing vibration below 4.5 mm/s.", mode:"Journal bearing wear",
+   steps:[{part:"bearingDE",tag:"VI-2112",text:"Housing vibration rises"},
+          {part:"bearingDE",tag:"TI-2111",text:"Bearing temperature rises"},
+          {part:"bearingNDE",tag:"VI-2122",text:"Vibration carries over to the NDE bearing"}],
+   trip:{part:"turbine",cause:"VSHH-2112",set:"7.1 mm/s",tag:"VI-2112",effect:"Turbine trips and the blow-off valve opens."},
+   sim:[["VI-2112",7.9,0],["TI-2111",109,7],["VI-2122",5.2,14]]},
+  {id:"srg", short:"Inlet fouling to surge", title:"Loss of stable air flow",
+   fn:"Deliver air flow with at least 10% margin to the surge line.", mode:"Inlet filter fouled",
+   steps:[{part:"inlet",tag:"PDI-2141",text:"Inlet filter differential pressure rises"},
+          {part:"antisurge",tag:"UI-2181",text:"Surge margin shrinks as flow drops"},
+          {part:"antisurge",tag:"ZI-2182",text:"Blow-off valve opens to hold flow"},
+          {part:"discharge",tag:"PI-2131",text:"Discharge pressure climbs toward the surge line"}],
+   trip:{part:"turbine",cause:"UZ-2181",set:"3% margin",tag:"UI-2181",effect:"Blow-off valve trips fully open. Repeated surge cycles trip the turbine."},
+   sim:[["PDI-2141",1.9,0],["UI-2181",2.2,7],["ZI-2182",64,12],["PI-2131",248,16]]},
+  {id:"vac", short:"Loss of vacuum", title:"Loss of condenser vacuum",
+   fn:"Hold turbine exhaust pressure below 18 kPa abs.", mode:"Air in-leakage or fouled condenser tubes",
+   steps:[{part:"condenser",tag:"PI-2171",text:"Condenser pressure rises as vacuum falls"},
+          {part:"hotwell",tag:"LI-2172",text:"Hotwell level rises"},
+          {part:"turbine",tag:"ZI-2102",text:"Governor valve opens further to hold speed"}],
+   trip:{part:"turbine",cause:"PSHH-2171",set:"25 kPa abs",tag:"PI-2171",effect:"Turbine trips to protect the exhaust casing and last-stage blades."},
+   sim:[["PI-2171",27,0],["LI-2172",80,7],["ZI-2102",93,12]]},
+  {id:"ovs", short:"Turbine overspeed", title:"Loss of speed control",
+   fn:"Hold shaft speed at 5,200 rpm.", mode:"Governor valve sticking",
+   steps:[{part:"turbine",tag:"ZI-2102",text:"Governor valve drives toward fully open"},
+          {part:"impeller",tag:"SI-2151",text:"Shaft speed runs above setpoint"},
+          {part:"turbine",tag:"VI-2103",text:"Turbine vibration rises with speed"}],
+   trip:{part:"turbine",cause:"SSHH-2151",set:"5,720 rpm (110%)",tag:"SI-2151",effect:"Trip and throttle valve closes and the blow-off valve opens."},
+   sim:[["ZI-2102",98,0],["SI-2151",5780,6],["VI-2103",5.0,12]]},
+  {id:"clr", short:"Oil cooler fouling", title:"Loss of lube oil cooling",
+   fn:"Supply oil to the bearings below 55 °C.", mode:"Oil cooler fouled on the cooling water side",
+   steps:[{part:"oilCooler",tag:"TI-2164",text:"Oil supply temperature rises"},
+          {part:"bearingDE",tag:"TI-2111",text:"DE bearing temperature follows"},
+          {part:"bearingNDE",tag:"TI-2121",text:"NDE bearing temperature follows"}],
+   trip:{part:"turbine",cause:"TSHH-2111",set:"105 °C",tag:"TI-2111",effect:"Turbine trips on high bearing temperature."},
+   sim:[["TI-2164",61.5,0],["TI-2111",107,7],["TI-2121",97,12]]}
+];
+var byTag={}, partName={}, failById={};
+/* value is null until a reading arrives; a part with no readings stays grey */
+SENSORS.forEach(function(s){ s.value=null; s.target=s.nom; s.held=false; byTag[s.tag]=s; });
+PARTS.forEach(function(p){ partName[p.key]=p.name; });
+FAILURES.forEach(function(f){ failById[f.id]=f; });
+function statusOf(s){ if(s.value==null) return -1; return s.low ? (s.value<=s.crit?2:(s.value<=s.warn?1:0)) : (s.value>=s.crit?2:(s.value>=s.warn?1:0)); }
+/* 0 at the normal value, 1 at the trip value */
+function progress(s){ if(s.value==null) return 0; var p=(s.value-s.nom)/(s.crit-s.nom); return Math.max(0,Math.min(1,p)); }
+function partStatus(key){ var m=-1; SENSORS.forEach(function(s){ if(s.part===key) m=Math.max(m,statusOf(s)); }); return m; }
+function fmt(s){ if(s.value==null) return "no data"; return s.value.toFixed(s.dp)+" "+s.unit; }
+var PRESENT=0.35;
+function failState(f){
+  var present=0, worst=0;
+  f.steps.forEach(function(st){ var s=byTag[st.tag]; if(progress(s)>=PRESENT){ present++; worst=Math.max(worst,statusOf(s)); } });
+  var primary=progress(byTag[f.steps[0].tag])>=PRESENT;
+  return {present:present, level: primary ? (worst===2?3:(worst===1?2:1)) : 0};
+}
+var WORD=["Normal","Warning","Critical"], FWORD=["No symptoms","Developing","Warning","Trip risk"], FKEY=["0","d","1","2"];
+var selected=null, selFail=null, labels={}, tab="f";
+var simList=[], simStart=0;
+
+/* ---------- failure chain cards ---------- */
+var failsEl=document.getElementById("fails"), fdom={};
+FAILURES.forEach(function(f){
+  var c=document.createElement("section"); c.className="fc"; c.id="f-"+f.id;
+  var h='<button type="button" class="fh" aria-expanded="false"><span class="ft">'+f.title+'</span><span class="pill" data-s="0">No symptoms</span>'+
+        '<span class="fm">'+f.mode+' · <span class="ev"></span></span></button>'+
+        '<div class="fb" hidden><p class="fn"><b>Function.</b> '+f.fn+'</p><ol class="chain">';
+  f.steps.forEach(function(st,i){
+    h+='<li data-k="0"><span class="n">'+(i+1)+'</span><div class="st"><button type="button" class="pt" data-part="'+st.part+'">'+partName[st.part]+'</button>'+
+       '<span class="tx">'+st.text+'</span><span class="tv"><span class="tag">'+st.tag+'</span> <span class="v"></span></span></div></li>';
+  });
+  h+='<li class="trip" data-k="0"><span class="n">T</span><div class="st"><span class="kw">Trip armed</span><span class="pt">'+f.trip.cause+' at '+f.trip.set+'</span>'+
+     '<span class="tx">'+f.trip.effect+'</span></div></li></ol></div>';
+  c.innerHTML=h;
+  c.querySelector(".fh").addEventListener("click",function(){ selectFailure(selFail===f.id?null:f.id); });
+  Array.prototype.forEach.call(c.querySelectorAll("button.pt"),function(b){ b.addEventListener("click",function(){ selectPart(b.dataset.part); }); });
+  fdom[f.id]={card:c,head:c.querySelector(".fh"),body:c.querySelector(".fb"),pill:c.querySelector(".pill"),ev:c.querySelector(".ev"),
+    lis:c.querySelectorAll(".chain li"),vals:c.querySelectorAll(".chain .v"),kw:c.querySelector(".kw")};
+  failsEl.appendChild(c);
+  var b=document.createElement("button"); b.className="sc"; b.type="button"; b.dataset.sc=f.id; b.setAttribute("aria-pressed","false"); b.textContent=f.short;
+  document.getElementById("scenarios").appendChild(b);
+});
+
+/* ---------- sensor panel ---------- */
+var panel=document.getElementById("panel"), dom={};
+PARTS.forEach(function(p){
+  var g=document.createElement("section"); g.className="grp"; g.id="grp-"+p.key;
+  g.innerHTML='<h2><button type="button">'+p.name+'</button><span class="pill" data-s="0">Normal</span></h2>';
+  g.querySelector("button").addEventListener("click",function(){ selectPart(selected===p.key?null:p.key); });
+  SENSORS.filter(function(s){return s.part===p.key;}).forEach(function(s){
+    var r=document.createElement("div"); r.className="row";
+    var w=(s.warn-s.min)/(s.max-s.min)*100, c=(s.crit-s.min)/(s.max-s.min)*100;
+    r.innerHTML='<label class="nm" for="s-'+s.tag+'"><span class="tag">'+s.tag+'</span>'+s.name+'<span class="held" hidden>held</span></label>'+
+      '<span class="val" data-s="0"></span>'+
+      '<div class="ctl"><div class="zone" style="background:linear-gradient(90deg,'+(s.low?'var(--crit) 0 '+c+'%,var(--warn) '+c+'% '+w+'%,var(--ok) '+w+'% 100%':'var(--ok) 0 '+w+'%,var(--warn) '+w+'% '+c+'%,var(--crit) '+c+'% 100%')+')"></div>'+
+      '<input type="range" id="s-'+s.tag+'" min="'+s.min+'" max="'+s.max+'" step="'+((s.max-s.min)/400)+'"></div>';
+    var inp=r.querySelector("input");
+    inp.addEventListener("input",function(){ s.value=parseFloat(inp.value); s.held=true; paint(); });
+    dom[s.tag]={val:r.querySelector(".val"),inp:inp,held:r.querySelector(".held")};
+    g.appendChild(r);
+  });
+  dom[p.key]={grp:g,pill:g.querySelector(".pill")};
+  panel.appendChild(g);
+});
+
+function paint(){
+  var warn=0,crit=0,dev=0,nodata=0;
+  SENSORS.forEach(function(s){
+    var d=dom[s.tag], st=statusOf(s);
+    d.val.innerHTML=s.value==null?"—":s.value.toFixed(s.dp)+"<small>"+s.unit+"</small>"; d.val.dataset.s=st;
+    if(s.value!=null&&(document.activeElement!==d.inp||!s.held)) d.inp.value=s.value;
+    d.inp.disabled=MODE!=="demo";
+    d.held.hidden=!s.held;
+  });
+  PARTS.forEach(function(p){
+    var st=partStatus(p.key); if(st===1)warn++; if(st===2)crit++; if(st<0)nodata++;
+    dom[p.key].pill.dataset.s=st; dom[p.key].pill.textContent=st<0?"No data":WORD[st];
+    if(labels[p.key]) labels[p.key].dataset.s=st;
+  });
+  FAILURES.forEach(function(f){
+    var d=fdom[f.id], fs=failState(f);
+    if(fs.level===1) dev++;
+    d.pill.dataset.s=FKEY[fs.level]; d.pill.textContent=(fs.level===0&&fs.present)?"First symptom absent":FWORD[fs.level];
+    d.ev.textContent=fs.present+" of "+f.steps.length+" symptoms present";
+    f.steps.forEach(function(st,i){
+      var s=byTag[st.tag], k=progress(s)>=PRESENT?(statusOf(s)===2?"2":(statusOf(s)===1?"1":"d")):"0";
+      d.lis[i].dataset.k=k; d.vals[i].textContent=fmt(s);
+    });
+    var tripped=statusOf(byTag[f.trip.tag])===2;
+    d.lis[f.steps.length].dataset.k=tripped?"2":"0";
+    d.kw.textContent=tripped?"Trip demand":"Trip armed";
+  });
+  var o=document.getElementById("overall");
+  if(nodata===PARTS.length){ o.dataset.s="-1"; o.textContent="No data"; return; }
+  o.dataset.s=crit?2:(warn?1:(dev?"d":0));
+  o.textContent=crit?(crit+" critical"+(warn?", "+warn+" warning":"")):(warn?(warn+" warning"+(warn>1?"s":"")):(dev?"Symptoms developing":"All normal"));
+}
+
+function setTab(t){
+  tab=t;
+  document.getElementById("tab-f").setAttribute("aria-selected",t==="f"?"true":"false");
+  document.getElementById("tab-s").setAttribute("aria-selected",t==="s"?"true":"false");
+  failsEl.hidden=t!=="f"; panel.hidden=t!=="s";
+}
+document.getElementById("tab-f").addEventListener("click",function(){ setTab("f"); });
+document.getElementById("tab-s").addEventListener("click",function(){ setTab("s"); });
+
+function chainParts(f){ var o={}; f.steps.forEach(function(st,i){ if(!o[st.part]) o[st.part]=String(i+1); }); if(!o[f.trip.part]) o[f.trip.part]="T"; return o; }
+function refreshMarks(){
+  var cp=selFail?chainParts(failById[selFail]):null;
+  PARTS.forEach(function(p){
+    dom[p.key].grp.classList.toggle("sel",p.key===selected);
+    var l=labels[p.key]; if(!l) return;
+    l.classList.toggle("sel",p.key===selected);
+    l.classList.toggle("dim",!!cp&&!cp[p.key]);
+    if(cp&&cp[p.key]) l.dataset.step=cp[p.key]; else delete l.dataset.step;
+  });
+  FAILURES.forEach(function(f){
+    var d=fdom[f.id], on=f.id===selFail;
+    d.card.classList.toggle("sel",on); d.body.hidden=!on; d.head.setAttribute("aria-expanded",on?"true":"false");
+  });
+}
+function selectPart(key){ selected=key; refreshMarks(); }
+function selectFailure(id){ selFail=id; refreshMarks(); if(buildChain) buildChain(); }
+function pickFromScene(key){
+  selected=key;
+  if(tab==="f"){
+    var best=null, lvl=-1;
+    FAILURES.forEach(function(f){ if(chainParts(f)[key]){ var l=failState(f).level; if(l>lvl){ lvl=l; best=f.id; } } });
+    if(best) selFail=best;
+    refreshMarks(); if(buildChain) buildChain();
+  } else {
+    refreshMarks();
+    if(!window.matchMedia("(max-width:860px)").matches) dom[key].grp.scrollIntoView({block:"nearest",behavior:"smooth"});
+  }
+}
+var buildChain=null;
+
+document.getElementById("scenarios").addEventListener("click",function(e){
+  var b=e.target.closest("button.sc"); if(!b) return;
+  var f=failById[b.dataset.sc];
+  SENSORS.forEach(function(s){ s.held=false; s.target=s.nom; });
+  simList=f?f.sim:[]; simStart=Date.now();
+  Array.prototype.forEach.call(document.querySelectorAll("button.sc"),function(x){ x.setAttribute("aria-pressed",x===b?"true":"false"); });
+  if(f){ setTab("f"); selectFailure(f.id); } else selectFailure(null);
+  paint();
+});
+/* ---------- data source: live from the app's api/tags route, or the built-in simulator ---------- */
+var MODE="connecting", POLL_MS=5000, STALE_MIN=15;
+var srcEl=document.getElementById("src");
+function setSource(text,kind,detail){ srcEl.textContent=text; srcEl.dataset.s=kind; srcEl.title=detail||""; }
+function startDemo(text){
+  MODE="demo";
+  SENSORS.forEach(function(s){ s.value=s.nom; s.target=s.nom; s.held=false; });
+  document.getElementById("scenarios").hidden=false;
+  document.getElementById("note-demo").hidden=false;
+  document.getElementById("note-live").hidden=true;
+  setSource(text,"demo");
+  paint();
+}
+function goLive(){
+  MODE="live";
+  document.getElementById("note-live").hidden=false;
+}
+function applyLive(data){
+  var tags=data.tags||{}, newest=0;
+  SENSORS.forEach(function(s){
+    var r=tags[s.tag];
+    s.value=(r&&r.value!=null&&!isNaN(r.value))?Number(r.value):null;
+    if(r&&r.ts>newest) newest=r.ts;
+  });
+  var ageMin=newest?((data.server_ms||Date.now())-newest)/60000:0;
+  if(!newest) setSource("Live · no readings in the table yet","warn");
+  else if(ageMin>STALE_MIN) setSource("Live · latest reading "+Math.round(ageMin)+" min old","warn");
+  else setSource("Live · updated "+new Date(newest).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",second:"2-digit"}),"live");
+  paint();
+}
+function poll(){
+  fetch("api/tags",{cache:"no-store"}).then(function(r){
+    if(r.status===404){ var e=new Error("api/tags not found"); e.noApi=true; throw e; }
+    return r.json().catch(function(){ return null; }).then(function(j){
+      if(MODE==="connecting") goLive();          // the route exists, so stay live even while it errors
+      if(!r.ok||!j||j.error) throw new Error((j&&j.error)||("HTTP "+r.status));
+      return j;
+    });
+  }).then(applyLive).catch(function(err){
+    if(MODE==="connecting") startDemo("Demo data · no live connection");
+    else if(MODE==="live") setSource("Can't read data · retrying","warn",String(err.message||err));
+    if(window.console) console.warn("api/tags:",err);
+  }).then(function(){ if(MODE==="live") setTimeout(poll,POLL_MS); });
+}
+if(location.hash==="#demo") startDemo("Demo data"); else poll();
+
+setInterval(function(){
+  if(MODE!=="demo") return;
+  var el=(Date.now()-simStart)/1000;
+  simList.forEach(function(r){ if(el>=r[2]) byTag[r[0]].target=r[1]; });
+  SENSORS.forEach(function(s){
+    if(s.held) return;
+    var n=(Math.random()-0.5)*(s.max-s.min)*0.01;
+    s.value=Math.min(s.max,Math.max(s.min,s.value+(s.target-s.value)*0.2+n));
+  });
+  paint();
+},1000);
+
+/* ---------- 3D scene ---------- */
+var stage=document.getElementById("stage"), canvas=document.getElementById("cv");
+var reduce=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+function css(n){ return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+var renderer;
+try{ renderer=new THREE.WebGLRenderer({canvas:canvas,antialias:true,alpha:true}); }
+catch(e){ var d=document.createElement("div"); d.className="nogl"; d.textContent="3D view needs WebGL, which this browser has turned off. The failure chains and sensor panel still work."; stage.appendChild(d); refreshMarks(); paint(); return; }
+renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+var scene=new THREE.Scene();
+var camera=new THREE.PerspectiveCamera(38,4/3,0.1,100);
+camera.position.set(7.6,4.6,13.6);
+var controls=new THREE.OrbitControls(camera,canvas);
+controls.target.set(0.1,1.3,0.6); controls.enableDamping=true; controls.minDistance=4; controls.maxDistance=32;
+controls.maxPolarAngle=Math.PI*0.52; controls.update();
+scene.add(new THREE.HemisphereLight(0xffffff,0x54606c,0.85));
+var sun=new THREE.DirectionalLight(0xffffff,0.75); sun.position.set(5,9,6); scene.add(sun);
+var fill=new THREE.DirectionalLight(0xffffff,0.25); fill.position.set(-6,3,-4); scene.add(fill);
+
+var H=1.9, G=-2.6, partMats={}, neutral=[], pickable=[], i;
+PARTS.forEach(function(p){ partMats[p.key]=[]; });
+function pm(key,opt){ var m=new THREE.MeshStandardMaterial(Object.assign({color:0x888888,metalness:0.25,roughness:0.55},opt||{})); partMats[key].push(m); return m; }
+function nm(dark){ var m=new THREE.MeshStandardMaterial({color:0x888888,metalness:0.3,roughness:0.6}); m.userData.dark=!!dark; neutral.push(m); return m; }
+function add(geo,mat,x,y,z,key,parent){ var m=new THREE.Mesh(geo,mat); m.position.set(x,y,z); if(key){ m.userData.part=key; pickable.push(m);} (parent||scene).add(m); return m; }
+function cylX(r,len,seg){ var g=new THREE.CylinderGeometry(r,r,len,seg||40); g.rotateZ(-Math.PI/2); return g; }
+function cylY(r,len,seg){ return new THREE.CylinderGeometry(r,r,len,seg||24); }
+function cylZ(r,len,seg){ var g=new THREE.CylinderGeometry(r,r,len,seg||24); g.rotateX(Math.PI/2); return g; }
+var steel=nm(false), dark=nm(true);
+
+// machinery deck, supports, columns down to grade
+add(new THREE.BoxGeometry(7.4,0.2,3.3),dark,0.1,0.1,0);
+add(new THREE.BoxGeometry(2.3,0.5,1.5),steel,-2.2,0.45,0); add(new THREE.BoxGeometry(0.3,0.95,0.6),steel,-3.05,1.15,0); add(new THREE.BoxGeometry(0.3,0.95,0.6),steel,-1.32,1.15,0);
+add(new THREE.BoxGeometry(1.5,1.4,0.8),steel,0.02,0.9,0);
+add(new THREE.BoxGeometry(0.5,0.5,1.7),steel,1.4,0.42,0);
+add(new THREE.BoxGeometry(0.9,0.9,1.2),steel,2.9,0.65,0);
+[-3.3,0.1,3.5].forEach(function(x){ [-1.45,1.45].forEach(function(z){ add(new THREE.BoxGeometry(0.22,-G,0.22),dark,x,G/2,z); }); });
+
+// steam turbine: casing widens from the steam inlet end to the exhaust end
+var mMat=pm("turbine");
+var tg=new THREE.CylinderGeometry(0.85,0.5,1.2,48); tg.rotateZ(-Math.PI/2);
+add(tg,mMat,-2.2,H,0,"turbine");
+add(cylX(0.88,0.12,48),mMat,-1.58,H,0,"turbine");
+add(cylX(0.54,0.1),mMat,-2.84,H,0,"turbine");
+add(new THREE.BoxGeometry(1.2,0.07,1.8),mMat,-2.2,H,0,"turbine");
+add(cylX(0.3,0.3),mMat,-3.05,H,0,"turbine"); add(cylX(0.3,0.3),mMat,-1.32,H,0,"turbine");
+add(new THREE.BoxGeometry(0.5,0.36,0.6),mMat,-2.6,H+0.74,0,"turbine");
+add(cylY(0.15,1.0),mMat,-2.6,H+1.42,-0.08,"turbine");
+add(cylY(0.23,0.07),mMat,-2.6,H+1.9,-0.08,"turbine");
+add(cylY(0.09,0.42),pm("turbine",{roughness:0.75}),-2.6,H+1.12,0.2,"turbine");
+add(new THREE.BoxGeometry(0.75,0.6,1.1),mMat,-1.8,0.98,0,"turbine");
+add(cylX(0.09,1.9,24),dark,-2.15,H,0);
+
+// shaft and coupling
+add(cylX(0.09,2.6,24),dark,0.1,H,0);
+add(cylX(0.22,0.42,28),dark,-0.93,H,0);
+
+// blower bearings
+add(cylX(0.33,0.42),pm("bearingDE"),-0.45,H,0,"bearingDE");
+add(cylX(0.36,0.06),pm("bearingDE"),-0.45,H,0,"bearingDE");
+add(cylX(0.33,0.42),pm("bearingNDE"),0.5,H,0,"bearingNDE");
+add(cylX(0.36,0.06),pm("bearingNDE"),0.5,H,0,"bearingNDE");
+
+// volute casing: scroll that widens toward the discharge throat
+var sh=new THREE.Shape(), N=72;
+for(i=0;i<=N;i++){ var th=i/N*Math.PI*2, r=0.9+0.6*i/N, px=r*Math.cos(th), py=r*Math.sin(th); if(i===0) sh.moveTo(px,py); else sh.lineTo(px,py); }
+sh.lineTo(1.5,1.5); sh.lineTo(0.92,1.5); sh.lineTo(0.92,0); sh.closePath();
+var vg=new THREE.ExtrudeGeometry(sh,{depth:0.7,bevelEnabled:false,curveSegments:8}); vg.translate(0,0,-0.35); vg.rotateY(Math.PI/2);
+var cMat=pm("casing",{transparent:true,opacity:0.36,depthWrite:false,side:THREE.DoubleSide,metalness:0.1,roughness:0.4});
+var casing=add(vg,cMat,1.4,H,0,"casing"); casing.renderOrder=2;
+var edges=new THREE.LineSegments(new THREE.EdgesGeometry(vg,30),new THREE.LineBasicMaterial({color:0x888888,transparent:true,opacity:0.55}));
+edges.position.copy(casing.position); scene.add(edges);
+
+// impeller (spins about the shaft axis)
+var impG=new THREE.Group(); impG.position.set(1.4,H,0); impG.rotation.z=-Math.PI/2; scene.add(impG);
+var spin=new THREE.Group(); impG.add(spin);
+var iMat=pm("impeller",{metalness:0.4,roughness:0.4});
+add(new THREE.CylinderGeometry(0.8,0.8,0.04,48),iMat,0,-0.2,0,"impeller",spin);
+add(new THREE.CylinderGeometry(0.2,0.16,0.46,24),iMat,0,0,0,"impeller",spin);
+var ring=add(new THREE.TorusGeometry(0.78,0.025,8,48),iMat,0,0.2,0,"impeller",spin); ring.rotation.x=Math.PI/2;
+for(i=0;i<12;i++){ var piv=new THREE.Group(); piv.rotation.y=i/12*Math.PI*2; spin.add(piv);
+  var bl=add(new THREE.BoxGeometry(0.56,0.4,0.03),iMat,0.5,0,0,"impeller",piv); bl.rotation.y=0.6; }
+
+// discharge duct and flanges
+var dMat=pm("discharge");
+add(new THREE.BoxGeometry(0.7,1.0,0.58),dMat,1.4,H+2.0,-1.21,"discharge");
+add(new THREE.BoxGeometry(0.9,0.08,0.78),dMat,1.4,H+1.52,-1.21,"discharge");
+add(new THREE.BoxGeometry(0.9,0.08,0.78),dMat,1.4,H+2.5,-1.21,"discharge");
+
+// anti-surge: blow-off line off the discharge, control valve, silencer venting to atmosphere
+var asMat=pm("antisurge");
+add(cylX(0.2,1.2),asMat,2.35,H+2.0,-1.21,"antisurge");
+add(new THREE.BoxGeometry(0.42,0.46,0.46),asMat,2.45,H+2.0,-1.21,"antisurge");
+add(cylY(0.07,0.4,12),asMat,2.45,H+2.42,-1.21,"antisurge");
+add(cylY(0.26,0.12),asMat,2.45,H+2.66,-1.21,"antisurge");
+add(cylY(0.2,0.7),asMat,2.95,H+2.3,-1.21,"antisurge");
+add(cylY(0.4,1.2,32),asMat,2.95,H+3.25,-1.21,"antisurge");
+add(cylY(0.26,0.2),dark,2.95,H+3.95,-1.21);
+
+// inlet: suction nozzle and filter house
+var nMat=pm("inlet");
+add(cylX(0.5,0.6),nMat,2.05,H,0,"inlet");
+add(new THREE.BoxGeometry(1.1,1.6,1.6),nMat,2.9,H,0,"inlet");
+for(i=0;i<7;i++) add(new THREE.BoxGeometry(0.04,0.09,1.36),dark,3.47,H-0.6+i*0.2,0);
+
+// surface condenser slung under the turbine exhaust, with hotwell and condensate pump
+var cdMat=pm("condenser");
+add(new THREE.BoxGeometry(0.75,0.55,1.0),cdMat,-1.8,-0.275,0,"condenser");
+add(cylX(0.75,3.0,48),cdMat,-1.8,-1.25,0,"condenser");
+add(cylX(0.79,0.22,48),cdMat,-3.4,-1.25,0,"condenser"); add(cylX(0.79,0.22,48),cdMat,-0.2,-1.25,0,"condenser");
+add(cylY(0.14,0.7),dark,-3.4,-2.25,0.3); add(cylY(0.14,0.7),dark,-3.4,-2.25,-0.3);
+add(new THREE.BoxGeometry(0.2,0.55,1.3),steel,-2.9,-2.325,0); add(new THREE.BoxGeometry(0.2,0.55,1.3),steel,-0.75,-2.325,0);
+var hwMat=pm("hotwell");
+add(new THREE.BoxGeometry(0.9,0.5,0.7),hwMat,-1.8,-2.2,0,"hotwell");
+add(cylZ(0.05,0.65,12),hwMat,-1.8,-2.3,0.675,"hotwell");
+add(cylY(0.14,0.8),hwMat,-1.8,-2.2,1.0,"hotwell");
+
+// lube oil console at grade: reservoir, twin pumps, cooler, duplex filter, supply header to all four bearings
+var con=new THREE.Group(); con.position.y=G; scene.add(con);
+add(new THREE.BoxGeometry(4.6,0.15,1.7),dark,-0.45,0.075,2.75,null,con);
+var tkMat=pm("oilTank");
+add(new THREE.BoxGeometry(2.4,0.8,1.2),tkMat,-1.3,0.55,2.75,"oilTank",con);
+add(cylY(0.09,0.25,16),tkMat,-0.45,1.07,3.1,"oilTank",con);
+add(new THREE.BoxGeometry(0.06,0.55,0.04),dark,-1.3,0.55,3.37,null,con);
+var opMat=pm("oilPumps");
+[2.45,3.05].forEach(function(z){
+  add(cylY(0.2,0.08),opMat,-2.05,0.99,z,"oilPumps",con);
+  add(cylY(0.17,0.5),opMat,-2.05,1.28,z,"oilPumps",con);
+  add(cylY(0.19,0.06),dark,-2.05,1.56,z,null,con);
+});
+add(cylZ(0.05,0.75,12),opMat,-1.8,1.2,2.75,"oilPumps",con);
+add(cylX(0.05,2.1,12),opMat,-0.75,1.2,2.4,"oilPumps",con);
+add(cylY(0.05,0.34,12),opMat,0.3,1.03,2.4,"oilPumps",con);
+add(cylY(0.05,1.05-(G+0.55),12),opMat,0.7,(1.05+G+0.55)/2,3.1,"oilPumps");
+add(cylZ(0.05,2.1,12),opMat,0.7,1.05,2.05,"oilPumps");
+add(cylX(0.05,3.75,12),opMat,-1.175,1.05,1.0,"oilPumps");
+[-3.05,-1.32,-0.45,0.5].forEach(function(x){
+  add(cylY(0.04,H-1.05,12),opMat,x,(H+1.05)/2,1.0,"oilPumps");
+  add(cylZ(0.04,0.72,12),opMat,x,H,0.64,"oilPumps");
+});
+var ocMat=pm("oilCooler");
+add(cylX(0.24,1.3),ocMat,0.75,0.62,2.4,"oilCooler",con);
+add(cylX(0.27,0.1),ocMat,0.12,0.62,2.4,"oilCooler",con); add(cylX(0.27,0.1),ocMat,1.38,0.62,2.4,"oilCooler",con);
+add(new THREE.BoxGeometry(0.12,0.3,0.4),steel,0.4,0.3,2.4,null,con); add(new THREE.BoxGeometry(0.12,0.3,0.4),steel,1.1,0.3,2.4,null,con);
+var ofMat=pm("oilFilter");
+[0.45,0.95].forEach(function(x){ add(cylY(0.17,0.75),ofMat,x,0.525,3.1,"oilFilter",con); add(cylY(0.2,0.06),ofMat,x,0.93,3.1,"oilFilter",con); });
+add(new THREE.BoxGeometry(0.34,0.14,0.14),ofMat,0.7,0.5,3.1,"oilFilter",con);
+
+var grid=new THREE.GridHelper(16,32,0x888888,0x888888); grid.position.y=G; grid.material.transparent=true; grid.material.opacity=0.25; scene.add(grid);
+
+// floating part labels, and the point on each part where a chain line lands
+var anchors={turbine:[-1.9,H+1.0,0],oilTank:[-1.0,-1.62,3.35],oilPumps:[-2.05,-0.98,2.75],oilCooler:[1.4,-1.68,2.3],oilFilter:[0.6,-1.6,3.2],
+  condenser:[-3.0,-0.5,0.5],hotwell:[-1.8,-1.78,1.0],antisurge:[2.95,H+4.1,-1.21],
+  bearingDE:[-0.45,H+0.45,0],bearingNDE:[0.5,H+0.85,0],impeller:[1.4,H-0.1,0.4],
+  casing:[1.4,H-1.15,0.9],discharge:[1.4,H+2.65,-1.21],inlet:[2.9,H+0.9,0]};
+var centers={turbine:[-2.2,H+0.3,0.3],condenser:[-1.8,-1.25,0.6],hotwell:[-1.8,-2.1,0.6],bearingDE:[-0.45,H,0.2],bearingNDE:[0.5,H,0.2],
+  impeller:[1.4,H,0.2],casing:[1.4,H-0.9,0.3],discharge:[1.4,H+2,-1.0],antisurge:[2.45,H+2,-1.0],inlet:[2.9,H,0.6],
+  oilTank:[-1.3,G+0.7,2.75],oilPumps:[-2.05,G+1.3,2.75],oilCooler:[0.75,G+0.7,2.4],oilFilter:[0.7,G+0.7,3.1]};
+PARTS.forEach(function(p){
+  var l=document.createElement("button"); l.type="button"; l.className="lbl"; l.textContent=p.name; l.dataset.s=0;
+  l.addEventListener("click",function(){ pickFromScene(p.key); });
+  stage.appendChild(l); labels[p.key]=l; l._v=new THREE.Vector3().fromArray(anchors[p.key]);
+});
+
+// chain overlay: a tube from part to part in the order the failure propagates, with a pulse travelling along it
+var chainG=new THREE.Group(); scene.add(chainG);
+var chainMat=new THREE.MeshBasicMaterial({color:0x2266aa,depthTest:false,transparent:true,opacity:0.95});
+var chainCurves=[], pulse=null;
+buildChain=function(){
+  while(chainG.children.length){ var c=chainG.children.pop(); c.geometry.dispose(); }
+  chainCurves=[]; pulse=null;
+  if(!selFail) return;
+  var f=failById[selFail], seq=[];
+  f.steps.map(function(s){return s.part;}).concat([f.trip.part]).forEach(function(k){ if(seq[seq.length-1]!==k) seq.push(k); });
+  seq.forEach(function(k,n){
+    var a=new THREE.Vector3().fromArray(centers[k]);
+    var dot=new THREE.Mesh(new THREE.SphereGeometry(0.11,16,12),chainMat); dot.position.copy(a); dot.renderOrder=20; chainG.add(dot);
+    if(n===seq.length-1) return;
+    var b=new THREE.Vector3().fromArray(centers[seq[n+1]]), mid=a.clone().add(b).multiplyScalar(0.5); mid.y+=0.7+0.15*a.distanceTo(b);
+    var curve=new THREE.QuadraticBezierCurve3(a,mid,b);
+    var tube=new THREE.Mesh(new THREE.TubeGeometry(curve,40,0.035,6,false),chainMat); tube.renderOrder=20; chainG.add(tube);
+    chainCurves.push(curve);
+  });
+  if(chainCurves.length&&!reduce){ pulse=new THREE.Mesh(new THREE.SphereGeometry(0.16,16,12),chainMat); pulse.renderOrder=21; chainG.add(pulse); }
+};
+
+// theme-driven colours
+var COL={};
+function readTheme(){
+  COL.s=[new THREE.Color(css("--ok")),new THREE.Color(css("--warn")),new THREE.Color(css("--crit"))];
+  COL.steel=new THREE.Color(css("--steel"));
+  var sd=new THREE.Color(css("--steel-dark"));
+  neutral.forEach(function(m){ m.color.copy(m.userData.dark?sd:COL.steel); });
+  edges.material.color.copy(sd); grid.material.color.copy(sd);
+  chainMat.color.set(css("--accent"));
+}
+readTheme();
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change",readTheme);
+new MutationObserver(readTheme).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
+
+// sizing
+function resize(){ var w=stage.clientWidth,h=stage.clientHeight; if(!w||!h) return; renderer.setSize(w,h,false); camera.aspect=w/h; camera.fov=(w/h<1.2)?50:38; camera.updateProjectionMatrix(); }
+new ResizeObserver(resize).observe(stage); resize();
+
+// picking (ignore drags)
+var ray=new THREE.Raycaster(), down=null;
+canvas.addEventListener("pointerdown",function(e){ down=[e.clientX,e.clientY]; });
+canvas.addEventListener("pointerup",function(e){
+  if(!down||Math.abs(e.clientX-down[0])+Math.abs(e.clientY-down[1])>6) return;
+  var rc=canvas.getBoundingClientRect();
+  ray.setFromCamera({x:(e.clientX-rc.left)/rc.width*2-1,y:-(e.clientY-rc.top)/rc.height*2+1},camera);
+  var hit=ray.intersectObjects(pickable,true), pick=hit[0];
+  // the casing is see-through, so prefer the impeller inside it
+  if(pick&&pick.object.userData.part==="casing"){ for(var k=0;k<hit.length;k++){ if(hit[k].object.userData.part==="impeller"){ pick=hit[k]; break; } } }
+  if(pick) pickFromScene(pick.object.userData.part);
+});
+
+var clock=new THREE.Clock(), v=new THREE.Vector3(), black=new THREE.Color(0,0,0), tmp=new THREE.Color();
+function frame(){
+  var dt=Math.min(clock.getDelta(),0.1), t=clock.elapsedTime;
+  var rpm=byTag["SI-2151"].value;
+  if(!reduce&&rpm!=null) spin.rotation.y-=dt*(rpm/5200)*7;
+  var cp=selFail?chainParts(failById[selFail]):null;
+  PARTS.forEach(function(p){
+    var st=partStatus(p.key), off=cp&&!cp[p.key], target=(off||st<0)?COL.steel:COL.s[st], sel=(selected===p.key);
+    partMats[p.key].forEach(function(m){
+      m.color.lerp(target,0.12);
+      var e=0; if(st===2&&!off) e=reduce?0.3:0.22+0.2*Math.sin(t*6); if(sel) e+=0.18;
+      tmp.copy(target).multiplyScalar(e); m.emissive.lerp(e?tmp:black,0.3);
+    });
+  });
+  if(pulse){ var u=(t*0.7)%chainCurves.length; pulse.position.copy(chainCurves[Math.floor(u)].getPoint(u%1)); }
+  controls.update();
+  renderer.render(scene,camera);
+  var w=stage.clientWidth,h=stage.clientHeight;
+  PARTS.forEach(function(p){
+    var l=labels[p.key]; v.copy(l._v).project(camera);
+    if(v.z>1){ l.style.display="none"; return; }
+    l.style.display="";
+    l.style.transform="translate(-50%,-100%) translate("+((v.x+1)/2*w).toFixed(1)+"px,"+((1-v.y)/2*h).toFixed(1)+"px)";
+  });
+  requestAnimationFrame(frame);
+}
+refreshMarks(); paint(); frame();
+})();
+</script>
+</body>
+</html>
